@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tone Transfer: pitch accent check</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
+<style>
+:root{--bg:#eef2f6;--panel:#fff;--ink:#14213d;--mute:#52607a;--line:#c9d3e0;--accent:#14213d;--ref:#0072B2;--usr:#D55E00;--ok:#1b7f4b;--bad:#b3261e;
+--t1:#0072B2;--t2:#009E73;--t3:#8a6d00;--t4:#D55E00;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1624;--panel:#18223a;--ink:#e8edf6;--mute:#9fb0cc;--line:#2c3a58;--accent:#e8edf6;--ref:#56B4E9;--usr:#E69F00;--ok:#5fd394;--bad:#ff8a80;--t1:#56B4E9;--t2:#2fd3a4;--t3:#e0c24a;--t4:#ff9a5c}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1624;--panel:#18223a;--ink:#e8edf6;--mute:#9fb0cc;--line:#2c3a58;--accent:#e8edf6;--ref:#56B4E9;--usr:#E69F00;--ok:#5fd394;--bad:#ff8a80;--t1:#56B4E9;--t2:#2fd3a4;--t3:#e0c24a;--t4:#ff9a5c}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;padding:0 16px 48px}
+main{max-width:980px;margin:0 auto}
+h1{font-size:1.9rem;margin:28px 0 4px;letter-spacing:.01em}
+h2{font-size:1.1rem;margin:0 0 10px}
+.sub{color:var(--mute);margin:0 0 18px;max-width:68ch}
+.note{border-left:4px solid var(--usr);background:var(--panel);padding:10px 14px;margin:0 0 20px;font-size:.9rem;color:var(--mute)}
+.note b{color:var(--ink)}
+section,fieldset{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;margin:0 0 16px}
+fieldset{min-width:0}
+legend{font-weight:700;padding:0 6px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+label.opt{display:flex;gap:10px;align-items:flex-start;padding:8px 0;cursor:pointer}
+label.opt small{display:block;color:var(--mute)}
+input[type=text],input[type=number]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--ink);width:100%}
+.row{display:flex;gap:12px;flex-wrap:wrap}.row>div{flex:1 1 200px}
+.row label{display:block;font-weight:700;margin-bottom:4px}
+.hint{color:var(--mute);font-size:.85rem;margin:4px 0 0}
+button{font:inherit;font-weight:700;padding:9px 16px;border-radius:4px;border:1px solid var(--accent);background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);color:var(--bg)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.rec.on{background:var(--bad);border-color:var(--bad);color:#fff}
+:focus-visible{outline:3px solid var(--usr);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.panel h2{display:flex;align-items:center;gap:8px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block}
+.panel canvas{width:100%;height:70px;background:var(--bg);border-radius:4px;display:block}
+audio{width:100%;margin-top:8px}
+.status{font-size:.88rem;min-height:1.3em;margin:6px 0 0;color:var(--mute)}
+.status.err{color:var(--bad);font-weight:700}
+.mora-table{display:grid;gap:6px;overflow-x:auto;padding-bottom:6px}
+.rowlab{align-self:center;font-weight:700;font-size:.9rem;min-width:92px}
+.cell{border:2px solid var(--line);border-radius:6px;padding:6px 4px;text-align:center;min-width:64px;background:var(--bg)}
+.cell .k{font-size:1.15rem;font-weight:700;line-height:1.2}
+.cell .g{font-size:1.5rem;line-height:1.1}
+.cell .l{font-size:.78rem;color:var(--mute)}
+.cell.t1{border-color:var(--t1);border-style:solid}.cell.t1 .g{color:var(--t1)}
+.cell.t2{border-color:var(--t2);border-style:dashed}.cell.t2 .g{color:var(--t2)}
+.cell.t3{border-color:var(--t3);border-style:dotted}.cell.t3 .g{color:var(--t3)}
+.cell.t4{border-color:var(--t4);border-style:double;border-width:4px}.cell.t4 .g{color:var(--t4)}
+.cell.H{background:color-mix(in srgb,var(--ink) 9%,var(--bg))}
+.cell.t0{border-color:var(--line);border-style:solid;opacity:.8}.cell.t0 .g{color:var(--mute)}
+.m{font-weight:700;font-size:1.1rem;text-align:center;align-self:center}
+.m.ok{color:var(--ok)}.m.bad{color:var(--bad)}
+.score{font-size:1.3rem;font-weight:700;margin:6px 0 12px}
+#plot{width:100%;height:260px;background:var(--bg);border-radius:4px;display:block}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.88rem;margin-top:6px}
+.key{display:flex;gap:14px;flex-wrap:wrap;font-size:.85rem;color:var(--mute);margin:10px 0 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Tone Transfer: pitch accent check</h1>
+<p class="sub">Compare your pronunciation of a Japanese word with a reference recording. Each mora is shown as a Mandarin tone (T1–T4) so you can read accent in familiar terms.</p>
+<div class="note"><b>Prototype limits.</b> Moras are cut by <b>equal time slices</b> of the voiced part, not forced alignment. Tone thresholds are <b>hand-set placeholders</b>, not learned from a Mandarin corpus. The accent number is typed in unless the server has the optional dictionary lookup. Audio is sent to the server for analysis and is not stored; only the results are saved. This tool does not claim to improve learning.</div>
+
+<fieldset>
+<legend>Comparison settings</legend>
+<div class="grid">
+<div role="radiogroup" aria-label="Mapping method">
+<strong>Mapping method</strong>
+<label class="opt"><input type="radio" name="method" value="rule" checked><span>Rule-based<small>Pitch is first reduced to H/L, then mapped by fixed rules.</small></span></label>
+<label class="opt"><input type="radio" name="method" value="acoustic"><span>Acoustic<small>Tone comes straight from pitch change between moras.</small></span></label>
+</div>
+<div role="radiogroup" aria-label="Match basis">
+<strong>Match is judged on</strong>
+<label class="opt"><input type="radio" name="basis" value="hl" checked><span>H/L match<small>A mora matches if its high/low value is the same.</small></span></label>
+<label class="opt"><input type="radio" name="basis" value="tone"><span>Tone match<small>A mora matches if its T1–T4 label is the same.</small></span></label>
+</div>
+</div>
+<div id="thrWrap" hidden style="margin-top:8px">
+<label for="thr"><strong>Acoustic pitch-change threshold:</strong> <output id="thrOut">2.0</output> semitones</label>
+<input id="thr" type="range" min="0.5" max="5" step="0.5" value="2" style="width:100%;max-width:360px">
+</div>
+</fieldset>
+
+<fieldset>
+<legend>Target word</legend>
+<div class="row">
+<div><label for="word">Word in kana</label><input id="word" type="text" value="はし" autocomplete="off" lang="ja"><p class="hint">Hiragana or katakana. Example only; replace with your word.</p></div>
+<div><label for="acc">Accent number (optional)</label><input id="acc" type="number" min="0" max="20" placeholder="e.g. 2"><p class="hint">0 = heiban, 1 = atamadaka. Check it in a dictionary such as OJAD.</p></div>
+</div>
+<p id="wordStatus" class="status" aria-live="polite"></p>
+</fieldset>
+
+<div class="grid">
+<section class="panel" id="p-ref"><h2><span class="dot" style="background:var(--ref)"></span>Reference speech</h2></section>
+<section class="panel" id="p-usr"><h2><span class="dot" style="background:var(--usr)"></span>Your speech</h2></section>
+</div>
+<p class="hint">Upload .wav or .m4a, max 5 MB and 5 seconds each (enough for a word in any format; 5 s of 48 kHz 24-bit stereo WAV is about 1.4 MB). Recordings are limited to 5 seconds and use your browser’s format.</p>
+<div class="btns"><button id="go" class="primary" disabled>Compare</button></div>
+<p id="goStatus" class="status" aria-live="polite"></p>
+
+<section id="results" hidden>
+<h2>Result</h2>
+<div id="score" class="score"></div>
+<div id="table" class="mora-table"></div>
+<div class="key"><span>→ T1 high level (solid)</span><span>↗ T2 rising (dashed)</span><span>↓ T3 low (dotted)</span><span>↘ T4 falling (double)</span><span>Shaded cell = H</span><span>· T0 neutral (too little voiced signal)</span></div>
+<p id="est" class="hint"></p>
+<h2 style="margin-top:18px">Pitch contours (speaker-normalized)</h2>
+<canvas id="plot" role="img" aria-label="Pitch contour of reference and learner with mora boundaries"></canvas>
+<div class="legend"><span><span class="dot" style="background:var(--ref)"></span> Reference</span><span><span class="dot" style="background:var(--usr)"></span> You</span><span>Dashed lines mark mora boundaries</span></div>
+</section>
+</main>
+<script>
+const MAX_BYTES=5*1024*1024,MAX_SEC=5,MIN_SEC=0.15;
+const AC=window.AudioContext||window.webkitAudioContext;let actx;
+const S={ref:null,usr:null},$=id=>document.getElementById(id);
+const GLYPH={T0:'·',T1:'→',T2:'↗',T3:'↓',T4:'↘'};
+
+/* ---------- panels ---------- */
+function buildPanel(key){
+  const p=$('p-'+key);
+  p.insertAdjacentHTML('beforeend',`
+  <div class="btns">
+    <button class="rec" id="rec-${key}" aria-pressed="false">Record</button>
+    <button id="up-${key}">Upload file</button>
+    <input type="file" id="file-${key}" accept=".wav,.m4a,audio/wav,audio/x-wav,audio/x-m4a,audio/mp4" hidden>
+  </div>
+  <canvas id="wave-${key}" aria-label="Waveform"></canvas>
+  <audio id="aud-${key}" controls hidden></audio>
+  <p class="status" id="st-${key}" aria-live="polite">No audio yet.</p>`);
+  $('up-'+key).onclick=()=>$('file-'+key).click();
+  $('file-'+key).onchange=e=>{const f=e.target.files[0];e.target.value='';if(f)loadFile(key,f)};
+  $('rec-'+key).onclick=()=>toggleRec(key);
+}
+function status(key,msg,err){const s=$('st-'+key);s.textContent=msg;s.className='status'+(err?' err':'')}
+async function loadFile(key,f){
+  const ext=(f.name.split('.').pop()||'').toLowerCase();
+  if(!['wav','m4a'].includes(ext))return status(key,'Only .wav and .m4a files are accepted.',1);
+  if(f.size>MAX_BYTES)return status(key,`File is ${(f.size/1048576).toFixed(1)} MB. The limit is 5 MB.`,1);
+  await setAudio(key,f,f.name);
+}
+async function setAudio(key,blob,name){
+  try{
+    actx=actx||new AC();
+    const buf=await actx.decodeAudioData(await blob.arrayBuffer());
+    if(buf.duration>MAX_SEC)return status(key,`Audio is ${buf.duration.toFixed(1)} s. The limit is ${MAX_SEC} s (one word).`,1);
+    if(buf.duration<MIN_SEC)return status(key,'Audio is too short to analyse.',1);
+    S[key]={buf,name,blob};
+    const a=$('aud-'+key);if(a.src)URL.revokeObjectURL(a.src);a.src=URL.createObjectURL(blob);a.hidden=false;
+    drawWave(key,buf);status(key,`${name}: ${buf.duration.toFixed(2)} s`);refresh();
+  }catch(e){status(key,'This file could not be decoded. Try another .wav or .m4a file.',1)}
+}
+function drawWave(key,buf){
+  const c=$('wave-'+key),r=devicePixelRatio||1;c.width=c.clientWidth*r;c.height=c.clientHeight*r;
+  const g=c.getContext('2d'),d=buf.getChannelData(0),w=c.width,h=c.height;
+  g.clearRect(0,0,w,h);g.fillStyle=getComputedStyle(document.documentElement).getPropertyValue(key==='ref'?'--ref':'--usr');
+  const step=Math.floor(d.length/w)||1;
+  for(let x=0;x<w;x++){let mx=0;for(let i=x*step;i<(x+1)*step&&i<d.length;i++)mx=Math.max(mx,Math.abs(d[i]));
+    const bh=Math.max(1,mx*h*.95);g.fillRect(x,(h-bh)/2,1,bh)}
+}
+let rec=null;
+async function toggleRec(key){
+  const b=$('rec-'+key);
+  if(rec&&rec.key===key){rec.mr.stop();return}
+  if(rec)return status(key,'Stop the other recording first.',1);
+  if(!navigator.mediaDevices||!window.MediaRecorder)return status(key,'Recording is not supported here. Upload a file instead.',1);
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const mr=new MediaRecorder(stream),chunks=[];
+    rec={key,mr};
+    mr.ondataavailable=e=>chunks.push(e.data);
+    mr.onstop=async()=>{clearTimeout(rec.t);stream.getTracks().forEach(t=>t.stop());
+      b.classList.remove('on');b.setAttribute('aria-pressed','false');b.textContent='Record';rec=null;
+      await setAudio(key,new Blob(chunks,{type:mr.mimeType}),'Recording')};
+    mr.start();rec.t=setTimeout(()=>mr.stop(),MAX_SEC*1000);
+    b.classList.add('on');b.setAttribute('aria-pressed','true');b.textContent='Stop';status(key,'Recording… say the word once.');
+  }catch(e){status(key,'Microphone access was blocked. Allow it in your browser, or upload a file.',1)}
+}
+
+/* ---------- mora segmentation ---------- */
+function morae(str){
+  const k=str.replace(/\s+/g,'').replace(/[\u30A1-\u30F6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60));
+  if(!k)return{err:'Enter a word in kana.'};
+  if(!/^[\u3041-\u3096ー]+$/.test(k))return{err:'Use hiragana or katakana only (no kanji or Latin letters).'};
+  const out=[];for(const c of k){if('ゃゅょぁぃぅぇぉゎ'.includes(c)&&out.length)out[out.length-1]+=c;else out.push(c)}
+  return{list:out};
+}
+function readWord(){
+  const m=morae($('word').value);
+  if(m.err){$('wordStatus').textContent=m.err;$('wordStatus').className='status err';return null}
+  const a=$('acc').value.trim();let acc=null;
+  if(a!==''){acc=+a;if(!Number.isInteger(acc)||acc<0||acc>m.list.length){
+    $('wordStatus').textContent=`Accent number must be 0 to ${m.list.length} for ${m.list.length} morae.`;$('wordStatus').className='status err';return null}}
+  $('wordStatus').textContent=`${m.list.length} morae: ${m.list.join(' · ')}`;$('wordStatus').className='status';
+  return{list:m.list,acc};
+}
+function refresh(){$('go').disabled=!(S.ref&&S.usr&&readWord())}
+
+function cell(h,t,lab){return `<div class="cell ${t.toLowerCase()} ${h}"><div class="g" aria-hidden="true">${GLYPH[t]}</div><div class="k">${t}</div><div class="l">${h} · ${lab||''}</div></div>`}
+async function run(){
+  const w=readWord();if(!w)return;
+  const n=w.list.length,gs=$('goStatus');
+  const method=document.querySelector('[name=method]:checked').value,basis=document.querySelector('[name=basis]:checked').value;
+  gs.textContent='Analysing…';gs.className='status';
+  const fd=new FormData();
+  fd.append('reference',S.ref.blob,S.ref.name);fd.append('learner',S.usr.blob,S.usr.name);
+  fd.append('word',$('word').value);fd.append('accent',$('acc').value);
+  fd.append('method',method);fd.append('basis',basis);fd.append('threshold',$('thr').value);
+  let d;
+  try{const r=await fetch('/api/compare',{method:'POST',body:fd});d=await r.json();
+    if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'Server error')}
+  catch(e){gs.textContent=e.message;gs.className='status err';return}
+  gs.textContent='';
+  const A=d.reference,B=d.learner,same=d.same;
+  $('score').textContent=`${d.hits} of ${n} morae match (${basis==='hl'?'H/L':'tone'} basis, ${method==='rule'?'rule-based':'acoustic'} mapping)`;
+  const t=$('table');t.style.gridTemplateColumns=`92px repeat(${n},minmax(64px,1fr))`;
+  let h='<div></div>'+d.morae.map(m=>`<div class="m" lang="ja">${m}</div>`).join('');
+  if(d.expected)h+='<div class="rowlab">Dictionary (rule-based)</div>'+d.morae.map((_,i)=>cell(d.expected.hl[i],d.expected.tone[i])).join('');
+  h+='<div class="rowlab" style="color:var(--ref)">Reference</div>'+d.morae.map((_,i)=>cell(A.hl[i],A.tone[i])).join('');
+  h+='<div class="rowlab" style="color:var(--usr)">You</div>'+d.morae.map((_,i)=>cell(B.hl[i],B.tone[i])).join('');
+  h+='<div class="rowlab">Match</div>'+same.map(s=>`<div class="m ${s?'ok':'bad'}">${s?'✓ match':'✗ differs'}</div>`).join('');
+  t.innerHTML=h;$('est').textContent=d.note;$('results').hidden=false;
+  drawPlot(A,B,n);$('results').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function drawPlot(A,B,n){
+  const c=$('plot'),r=devicePixelRatio||1;c.width=c.clientWidth*r;c.height=c.clientHeight*r;
+  const g=c.getContext('2d'),W=c.width,H=c.height,cs=getComputedStyle(document.documentElement),pad=24*r;
+  g.clearRect(0,0,W,H);
+  const all=[...A.z,...B.z],mn=Math.min(...all)-.2,mx=Math.max(...all)+.2;
+  const X=u=>pad+u*(W-2*pad),Y=z=>H-pad-(z-mn)/(mx-mn)*(H-2*pad);
+  g.strokeStyle=cs.getPropertyValue('--line');g.setLineDash([5*r,5*r]);g.lineWidth=r;
+  for(let k=0;k<=n;k++){g.beginPath();g.moveTo(X(k/n),pad/2);g.lineTo(X(k/n),H-pad/2);g.stroke()}
+  g.setLineDash([]);g.lineWidth=3*r;g.lineJoin='round';
+  [[A,'--ref'],[B,'--usr']].forEach(([d,v])=>{g.strokeStyle=cs.getPropertyValue(v);g.beginPath();
+    d.z.forEach((z,i)=>{const x=X(i/(d.z.length-1)),y=Y(z);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()});
+  g.fillStyle=cs.getPropertyValue('--mute');g.font=`${12*r}px sans-serif`;g.fillText('higher',4*r,pad);g.fillText('lower',4*r,H-6*r);
+}
+
+buildPanel('ref');buildPanel('usr');
+$('word').oninput=refresh;$('acc').oninput=refresh;$('go').onclick=run;
+document.querySelectorAll('[name=method]').forEach(r=>r.onchange=()=>{$('thrWrap').hidden=r.value!=='acoustic'||!r.checked;if($('results').hidden===false&&!$('go').disabled)run()});
+document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{if($('results').hidden===false&&!$('go').disabled)run()});
+$('thr').oninput=e=>{$('thrOut').textContent=(+e.target.value).toFixed(1)};
+$('thr').onchange=()=>{if($('results').hidden===false&&!$('go').disabled)run()};
+refresh();
+</script>
+</body>
+</html>
