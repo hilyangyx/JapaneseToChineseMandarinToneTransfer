@@ -4,7 +4,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, mapping, processing
+from . import alignment, db, mapping, processing
 from .accent_lookup import lookup
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -58,7 +58,8 @@ def compare(reference: UploadFile = File(...), learner: UploadFile = File(...), 
             acc, src = found, "pyopenjtalk"
     yr, yl = read_audio(reference, "Reference"), read_audio(learner, "Your speech")
     try:
-        A, B = processing.analyse(yr, n), processing.analyse(yl, n)
+        er, el, why = alignment.align(yr, yl, morae)
+        A, B = processing.analyse(yr, n, er), processing.analyse(yl, n, el)
     except ValueError as e:
         raise HTTPException(400, str(e))
     ra = mapping.annotate(A["morae"], method, threshold)
@@ -73,13 +74,18 @@ def compare(reference: UploadFile = File(...), learner: UploadFile = File(...), 
         note += " A recording is nearly flat (under 1.5 semitones), so all morae were marked L; treat with caution."
     if method == "rule":
         note += " A mora before a drop is T4 even if it is also a rise."
-    note += " Mora boundaries are equal time slices (placeholder for forced alignment)."
+    if er is None:
+        note += f" Mora boundaries are equal time slices because alignment was unavailable ({why})."
+    else:
+        bad = [k for k, x in (("the reference", A), ("your recording", B)) if not x["aligned"]]
+        note += (" Mora boundaries from Montreal Forced Aligner." if not bad else
+                 f" Forced alignment was rejected for {' and '.join(bad)} (it did not match the voiced part), so equal time slices were used there.")
     if src == "pyopenjtalk":
         note += f" Dictionary accent {acc} came from pyopenjtalk and is unverified; confirm it in OJAD."
     rid = db.save(word, acc, method, basis, threshold, n, sum(same),
                   {"reference": ra, "learner": ua, "same": same})
-    return {"id": rid, "morae": morae, "reference": {**ra, "z": A["z"], "hz": A["hz"]}, "learner": {**ua, "z": B["z"], "hz": B["hz"]},
-            "expected": exp, "same": same, "hits": sum(same), "note": note}
+    return {"id": rid, "morae": morae, "reference": {**ra, "z": A["z"], "hz": A["hz"], "bounds": A["bounds"]}, "learner": {**ua, "z": B["z"], "hz": B["hz"], "bounds": B["bounds"]},
+            "alignment": {"reference": "mfa" if A["aligned"] else "equal-split", "learner": "mfa" if B["aligned"] else "equal-split"}, "expected": exp, "same": same, "hits": sum(same), "note": note}
 
 
 @app.get("/api/history")

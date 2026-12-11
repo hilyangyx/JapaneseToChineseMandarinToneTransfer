@@ -1,0 +1,14 @@
+# UNTESTED: image with Montreal Forced Aligner for real mora alignment. Needs about 2 GB RAM at run time.
+FROM mambaorg/micromamba:1.5.8
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN micromamba install -y -n base -c conda-forge python=3.11 montreal-forced-aligner spacy sudachipy sudachidict-core && micromamba clean -a -y
+ENV PATH=/opt/conda/bin:$PATH MAMBA_DOCKERFILE_ACTIVATE=1
+RUN mkdir -p /models && curl -L -o /models/japanese_mfa.zip https://github.com/MontrealCorpusTools/mfa-models/releases/download/acoustic-japanese_mfa-v3.0.0/japanese_mfa.zip
+WORKDIR /srv
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app app
+COPY static static
+ENV DB_PATH=/data/tone.db MFA_BIN=/opt/conda/bin/mfa MFA_ACOUSTIC_MODEL=/models/japanese_mfa.zip MFA_ROOT_DIR=/tmp/mfa
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}

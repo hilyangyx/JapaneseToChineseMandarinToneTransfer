@@ -9,6 +9,7 @@ SR = 16000
 HOP = 0.01
 EDGE = 4     # frames (40 ms) dropped at each end of the voiced span (onset/offset jitter)
 CORE = 0.2   # fraction trimmed from each side of every mora (transition zones)
+MIN_COVER = 0.7  # aligned morae must cover at least 70% of the voiced span
 SMOOTH = 5   # median-filter width in frames
 
 
@@ -23,7 +24,7 @@ def decode(data: bytes) -> np.ndarray:
     return np.frombuffer(p.stdout, dtype=np.float32)
 
 
-def f0_semitones(y: np.ndarray) -> np.ndarray:
+def f0_semitones(y: np.ndarray):
     pitch = parselmouth.Sound(y.astype(np.float64), SR).to_pitch_ac(
         time_step=HOP, pitch_floor=70, pitch_ceiling=500)
     f = pitch.selected_array["frequency"]
@@ -36,7 +37,7 @@ def f0_semitones(y: np.ndarray) -> np.ndarray:
             st[i] = np.nan
             continue
         last = (i, v)
-    return st
+    return st, float(pitch.xs()[0])
 
 
 def boundaries(y: np.ndarray, st: np.ndarray, n: int, a: int, b: int) -> np.ndarray:
@@ -52,8 +53,9 @@ def median_smooth(x: np.ndarray, w: int) -> np.ndarray:
     return np.median(np.lib.stride_tricks.sliding_window_view(pad, w), axis=1)
 
 
-def analyse(y: np.ndarray, n: int) -> dict:
-    st = f0_semitones(y)
+def analyse(y: np.ndarray, n: int, edges=None) -> dict:
+    """edges: n+1 mora boundary times in seconds (forced alignment); None = equal slices."""
+    st, t0 = f0_semitones(y)
     idx = np.flatnonzero(~np.isnan(st))
     if len(idx) < 10:
         raise ValueError("Too little voiced pitch found. Record closer to the microphone in a quiet room.")
@@ -69,14 +71,27 @@ def analyse(y: np.ndarray, n: int) -> dict:
     vals = seg[voiced]
     mu, sd = vals.mean(), vals.std() or 1.0
     z = (seg - mu) / sd
-    e = boundaries(y, st, n, a, b)
+    aligned = edges is not None
+    if aligned:  # reject alignments that cover too little of the voiced span
+        ta, tb = t0 + a * HOP, t0 + b * HOP
+        cover = (min(edges[-1], tb) - max(edges[0], ta)) / (tb - ta)
+        aligned = cover >= MIN_COVER and (edges[-1] - edges[0]) / (tb - ta) <= 1.6
+    if not aligned:
+        e = boundaries(y, st, n, a, b)
+    else:
+        e = np.clip(np.round((np.asarray(edges) - t0) / HOP).astype(int) - a, 0, len(seg))
+        e = np.maximum.accumulate(e)
     morae = []
     for k in range(n):
         s, t = int(e[k]), max(int(e[k]) + 1, int(e[k + 1]))
+        empty = e[k + 1] <= e[k]
+        if empty:  # mora lies outside the voiced span (e.g. devoiced): no pitch evidence
+            s = min(s, len(seg) - 1)
+            t = s + 1
         c = int(CORE * (t - s)) if t - s >= 5 else 0
         xs, zs = seg[s + c:t - c], z[s + c:t - c]
         slope = float(np.polyfit(np.arange(len(xs)), xs, 1)[0] / HOP) if len(xs) > 2 else 0.0
         morae.append({"st": float(np.median(xs)), "z": float(np.median(zs)), "slope": slope,
-                      "voiced": float(voiced[s:t].mean())})
+                      "voiced": 0.0 if empty else float(voiced[s:t].mean())})
     hz = 100 * 2 ** (seg / 12)  # real pitch (smoothed, trimmed), not speaker-normalised
-    return {"z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}
+    return {"aligned": aligned, "bounds": [round(float(v) / len(seg), 4) for v in e], "z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}

@@ -21,3 +21,15 @@ def test_flat_word_with_edge_glitches_is_all_t1():
 def test_real_contour_survives_trimming():
     y = synth([(110, 400), (165, 400), (165, 400)])  # L H H
     assert tones(y, 3, "rule") == ["T3", "T2", "T1"]
+
+
+def test_bad_alignment_is_rejected():
+    y = synth([(160, 800)])
+    res = P.analyse(y, 3, edges=[0.0, 0.05, 0.10, 0.15])  # covers a sliver of the voiced span
+    assert res["aligned"] is False
+
+
+def test_good_alignment_is_used():
+    y = synth([(110, 300), (165, 300), (165, 300)])
+    res = P.analyse(y, 3, edges=[0.0, 0.3, 0.6, 0.9])
+    assert res["aligned"] is True

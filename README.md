@@ -43,8 +43,22 @@ fly volumes create data --size 1
 fly deploy
 ```
 
+## Forced alignment (Montreal Forced Aligner)
+Without MFA the app uses equal time slices and says so in the result note. With MFA it aligns each recording to the
+kana you typed and uses the real mora boundaries. Alignments that do not match the voiced part are rejected automatically.
+Set up locally (MFA only installs through conda):
+```
+micromamba create -n aligner -c conda-forge montreal-forced-aligner spacy sudachipy sudachidict-core
+curl -L -o japanese_mfa.zip https://github.com/MontrealCorpusTools/mfa-models/releases/download/acoustic-japanese_mfa-v3.0.0/japanese_mfa.zip
+export MFA_BIN=$(micromamba run -n aligner which mfa)
+export MFA_ACOUSTIC_MODEL=$PWD/japanese_mfa.zip
+uvicorn app.main:app
+```
+Each comparison takes about 15 s with MFA (measured on one machine; startup dominates). For hosting use `Dockerfile.mfa`
+(untested) on an instance with about 2 GB RAM; the free tiers are too small.
+
 ## Known limits
-- Mora boundaries are equal time slices (`processing.boundaries`). Replace with Montreal Forced Aligner output.
+- Without MFA, mora boundaries are equal time slices. With MFA they come from `japanese_mfa`, checked on a few synthetic words only.
 - Acoustic tone thresholds are hand-set, not learned from a Mandarin corpus.
 - Single accentual phrase, Tokyo Japanese, one word per recording (5 MB, 5 s, .wav/.m4a for uploads).
 - No login: `/api/history` and the CSV are public once deployed. Add auth before sharing the link widely.

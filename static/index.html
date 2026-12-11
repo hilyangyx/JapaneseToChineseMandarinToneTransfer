@@ -113,7 +113,7 @@ audio{width:100%;margin-top:8px}
 <p id="est" class="hint"></p>
 <h2 style="margin-top:18px">Pitch contours (real pitch in Hz)</h2>
 <canvas id="plot" role="img" aria-label="Pitch contour of reference and learner with mora boundaries"></canvas>
-<div class="legend"><span><span class="dot" style="background:var(--ref)"></span> Reference</span><span><span class="dot" style="background:var(--usr)"></span> You</span><span>Dashed vertical lines mark mora boundaries; dotted lines mark each recording’s peak and floor</span></div>
+<div class="legend"><span><span class="dot" style="background:var(--ref)"></span> Reference</span><span><span class="dot" style="background:var(--usr)"></span> You</span><span>Dashed vertical lines mark each recording’s mora boundaries (same colour); dotted lines mark each recording’s peak and floor</span></div>
 </section>
 </main>
 <script>
@@ -238,11 +238,11 @@ function drawPlot(A,B,n){
   g.font=`${12*r}px sans-serif`;g.textBaseline='middle';g.lineWidth=r;
   for(let h=Math.ceil(bot/step)*step;h<=top;h+=step){g.strokeStyle=col('--line');g.setLineDash([]);g.beginPath();g.moveTo(L,Y(h));g.lineTo(W-pad,Y(h));g.stroke();
     g.fillStyle=col('--mute');g.textAlign='right';g.fillText(h+' Hz',L-6*r,Y(h))}
-  g.setLineDash([5*r,5*r]);g.strokeStyle=col('--mute');
-  for(let k=0;k<=n;k++){g.beginPath();g.moveTo(X(k/n),pad/2);g.lineTo(X(k/n),H-pad/2);g.stroke()}
   g.lineJoin='round';
   [[A,'--ref','left'],[B,'--usr','right']].forEach(([d,v,side])=>{
     const mx=Math.max(...d.hz),mn=Math.min(...d.hz);
+    g.setLineDash([5*r,5*r]);g.lineWidth=r;g.strokeStyle=col(v);g.globalAlpha=.45;
+    d.bounds.forEach(u=>{g.beginPath();g.moveTo(X(u),pad/2);g.lineTo(X(u),H-pad/2);g.stroke()});g.globalAlpha=1;
     g.setLineDash([]);g.lineWidth=3*r;g.strokeStyle=col(v);g.beginPath();
     d.hz.forEach((h,i)=>{const x=X(i/(d.hz.length-1)),y=Y(h);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();
     g.lineWidth=r;g.setLineDash([2*r,4*r]);g.fillStyle=col(v);g.textAlign=side;const x0=side==='left'?L+4*r:W-pad-4*r;
