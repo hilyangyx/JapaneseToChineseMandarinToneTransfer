@@ -33,3 +33,16 @@ def test_good_alignment_is_used():
     y = synth([(110, 300), (165, 300), (165, 300)])
     res = P.analyse(y, 3, edges=[0.0, 0.3, 0.6, 0.9])
     assert res["aligned"] is True
+
+
+def bursts(k, hz=160, on=150, gap=70, sr=P.SR):
+    parts = []
+    for i in range(k):
+        parts.append(synth([(hz, on)], sr))
+        if i < k - 1:
+            parts.append(synth([(hz, gap)], sr) * 0.03)  # quiet dip between syllables
+    return np.concatenate(parts)
+
+
+def test_nucleus_count_follows_syllables():
+    assert [P.count_nuclei(bursts(k)) for k in (1, 2, 3, 4)] == [1, 2, 3, 4]

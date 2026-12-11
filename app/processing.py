@@ -40,6 +40,26 @@ def f0_semitones(y: np.ndarray):
     return st, float(pitch.xs()[0])
 
 
+def count_nuclei(y: np.ndarray) -> int:
+    """Rough syllable-nucleus count: voiced intensity peaks with >= 2 dB dips (de Jong & Wempe 2009 style).
+    A heuristic: devoiced vowels can be missed and very smooth vowel sequences can merge."""
+    st, t0 = f0_semitones(y)
+    inten = parselmouth.Sound(y.astype(np.float64), SR).to_intensity(minimum_pitch=70, time_step=HOP)
+    v = median_smooth(np.array(inten.values[0]), 3)
+    idx = np.round((np.array(inten.xs()) - t0) / HOP).astype(int)
+    voiced = np.array([0 <= i < len(st) and not np.isnan(st[i]) for i in idx])
+    thr, peaks, last, low = v.max() - 25, 0, None, None
+    for i in range(1, len(v) - 1):
+        if last is not None:
+            low = min(low, v[i])
+        if v[i] > v[i - 1] and v[i] >= v[i + 1] and v[i] > thr and voiced[i]:
+            if last is None or min(last, v[i]) - low >= 2:
+                peaks, last, low = peaks + 1, v[i], v[i]
+            elif v[i] > last:  # same syllable, higher peak
+                last, low = v[i], v[i]
+    return peaks
+
+
 def boundaries(y: np.ndarray, st: np.ndarray, n: int, a: int, b: int) -> np.ndarray:
     """Mora edges as frame indices within [a, b]. PLACEHOLDER: equal split.
     Replace with Montreal Forced Aligner output for real mora boundaries."""

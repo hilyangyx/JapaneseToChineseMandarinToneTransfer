@@ -107,7 +107,7 @@ audio{width:100%;margin-top:8px}
 
 <section id="results" hidden>
 <h2>Result</h2>
-<div id="score" class="score"></div>
+<div id="warn" class="note" role="alert" hidden></div><div id="score" class="score"></div>
 <div id="table" class="mora-table"></div>
 <div class="key"><span>→ T1 high level (solid)</span><span>↗ T2 rising (dashed)</span><span>↓ T3 low (dotted)</span><span>↘ T4 falling (double)</span><span>Shaded cell = H</span><span>· T0 neutral (too little voiced signal)</span></div>
 <p id="est" class="hint"></p>
@@ -218,6 +218,7 @@ async function run(){
   catch(e){gs.textContent=e.message;gs.className='status err';return}
   gs.textContent='';
   const A=d.reference,B=d.learner,same=d.same;
+  const wn=$('warn');wn.hidden=!d.warnings.length;wn.textContent=d.warnings.join(' ');
   $('score').textContent=`${d.hits} of ${n} morae match (${basis==='hl'?'H/L':'tone'} basis, ${method==='rule'?'rule-based':'acoustic'} mapping)`;
   const t=$('table');t.style.gridTemplateColumns=`92px repeat(${n},minmax(64px,1fr))`;
   let h='<div></div>'+d.morae.map(m=>`<div class="m" lang="ja">${m}</div>`).join('');

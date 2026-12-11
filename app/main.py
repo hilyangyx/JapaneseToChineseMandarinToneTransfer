@@ -62,6 +62,18 @@ def compare(reference: UploadFile = File(...), learner: UploadFile = File(...), 
         A, B = processing.analyse(yr, n, er), processing.analyse(yl, n, el)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    try:
+        ph = alignment.pronunciation(morae)[0]
+        exp_n = sum(1 for p in ph if p.rstrip("ː") in ("a", "i", "ɯ", "e", "o", "ɴ"))
+        may_devoice = sum(1 for p in ph if p in ("i", "ɯ"))  # high vowels often lose voicing, so undercounts are tolerated
+    except ValueError:
+        exp_n, may_devoice = n, 0
+    warnings = []
+    for label, y in (("The reference", yr), ("Your recording", yl)):
+        got = processing.count_nuclei(y)
+        if got > exp_n or got < exp_n - may_devoice:
+            warnings.append(f"{label} seems to contain about {got} syllable{'s' if got != 1 else ''}, but this word "
+                            f"has {n} morae (about {exp_n} syllable{'s' if exp_n != 1 else ''}). Check that you recorded the right word; the comparison may not be meaningful.")
     ra = mapping.annotate(A["morae"], method, threshold)
     ua = mapping.annotate(B["morae"], method, threshold)
     same = [a == b for a, b in zip(ra[basis], ua[basis])]
@@ -85,7 +97,7 @@ def compare(reference: UploadFile = File(...), learner: UploadFile = File(...), 
     rid = db.save(word, acc, method, basis, threshold, n, sum(same),
                   {"reference": ra, "learner": ua, "same": same})
     return {"id": rid, "morae": morae, "reference": {**ra, "z": A["z"], "hz": A["hz"], "bounds": A["bounds"]}, "learner": {**ua, "z": B["z"], "hz": B["hz"], "bounds": B["bounds"]},
-            "alignment": {"reference": "mfa" if A["aligned"] else "equal-split", "learner": "mfa" if B["aligned"] else "equal-split"}, "expected": exp, "same": same, "hits": sum(same), "note": note}
+            "alignment": {"reference": "mfa" if A["aligned"] else "equal-split", "learner": "mfa" if B["aligned"] else "equal-split"}, "warnings": warnings, "expected": exp, "same": same, "hits": sum(same), "note": note}
 
 
 @app.get("/api/history")
