@@ -78,7 +78,7 @@ def compare(reference: UploadFile = File(...), learner: UploadFile = File(...), 
         note += f" Dictionary accent {acc} came from pyopenjtalk and is unverified; confirm it in OJAD."
     rid = db.save(word, acc, method, basis, threshold, n, sum(same),
                   {"reference": ra, "learner": ua, "same": same})
-    return {"id": rid, "morae": morae, "reference": {**ra, "z": A["z"]}, "learner": {**ua, "z": B["z"]},
+    return {"id": rid, "morae": morae, "reference": {**ra, "z": A["z"], "hz": A["hz"]}, "learner": {**ua, "z": B["z"], "hz": B["hz"]},
             "expected": exp, "same": same, "hits": sum(same), "note": note}
 
 

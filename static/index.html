@@ -111,9 +111,9 @@ audio{width:100%;margin-top:8px}
 <div id="table" class="mora-table"></div>
 <div class="key"><span>→ T1 high level (solid)</span><span>↗ T2 rising (dashed)</span><span>↓ T3 low (dotted)</span><span>↘ T4 falling (double)</span><span>Shaded cell = H</span><span>· T0 neutral (too little voiced signal)</span></div>
 <p id="est" class="hint"></p>
-<h2 style="margin-top:18px">Pitch contours (speaker-normalized)</h2>
+<h2 style="margin-top:18px">Pitch contours (real pitch in Hz)</h2>
 <canvas id="plot" role="img" aria-label="Pitch contour of reference and learner with mora boundaries"></canvas>
-<div class="legend"><span><span class="dot" style="background:var(--ref)"></span> Reference</span><span><span class="dot" style="background:var(--usr)"></span> You</span><span>Dashed lines mark mora boundaries</span></div>
+<div class="legend"><span><span class="dot" style="background:var(--ref)"></span> Reference</span><span><span class="dot" style="background:var(--usr)"></span> You</span><span>Dashed vertical lines mark mora boundaries; dotted lines mark each recording’s peak and floor</span></div>
 </section>
 </main>
 <script>
@@ -230,18 +230,26 @@ async function run(){
 }
 function drawPlot(A,B,n){
   const c=$('plot'),r=devicePixelRatio||1;c.width=c.clientWidth*r;c.height=c.clientHeight*r;
-  const g=c.getContext('2d'),W=c.width,H=c.height,cs=getComputedStyle(document.documentElement),pad=24*r;
+  const g=c.getContext('2d'),W=c.width,H=c.height,cs=getComputedStyle(document.documentElement),col=v=>cs.getPropertyValue(v),L=48*r,pad=22*r;
   g.clearRect(0,0,W,H);
-  const all=[...A.z,...B.z],mn=Math.min(...all)-.2,mx=Math.max(...all)+.2;
-  const X=u=>pad+u*(W-2*pad),Y=z=>H-pad-(z-mn)/(mx-mn)*(H-2*pad);
-  g.strokeStyle=cs.getPropertyValue('--line');g.setLineDash([5*r,5*r]);g.lineWidth=r;
+  const st=h=>12*Math.log2(h/100),all=[...A.hz,...B.hz],hzLo=Math.min(...all),hzHi=Math.max(...all);
+  const lo=st(hzLo)-1,hi=st(hzHi)+1,X=u=>L+u*(W-L-pad),Y=h=>H-pad-(st(h)-lo)/(hi-lo)*(H-2*pad);
+  const top=100*2**(hi/12),bot=100*2**(lo/12),step=[10,20,25,50,100].find(x=>(top-bot)/x<=6)||100;
+  g.font=`${12*r}px sans-serif`;g.textBaseline='middle';g.lineWidth=r;
+  for(let h=Math.ceil(bot/step)*step;h<=top;h+=step){g.strokeStyle=col('--line');g.setLineDash([]);g.beginPath();g.moveTo(L,Y(h));g.lineTo(W-pad,Y(h));g.stroke();
+    g.fillStyle=col('--mute');g.textAlign='right';g.fillText(h+' Hz',L-6*r,Y(h))}
+  g.setLineDash([5*r,5*r]);g.strokeStyle=col('--mute');
   for(let k=0;k<=n;k++){g.beginPath();g.moveTo(X(k/n),pad/2);g.lineTo(X(k/n),H-pad/2);g.stroke()}
-  g.setLineDash([]);g.lineWidth=3*r;g.lineJoin='round';
-  [[A,'--ref'],[B,'--usr']].forEach(([d,v])=>{g.strokeStyle=cs.getPropertyValue(v);g.beginPath();
-    d.z.forEach((z,i)=>{const x=X(i/(d.z.length-1)),y=Y(z);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()});
-  g.fillStyle=cs.getPropertyValue('--mute');g.font=`${12*r}px sans-serif`;g.fillText('higher',4*r,pad);g.fillText('lower',4*r,H-6*r);
+  g.lineJoin='round';
+  [[A,'--ref','left'],[B,'--usr','right']].forEach(([d,v,side])=>{
+    const mx=Math.max(...d.hz),mn=Math.min(...d.hz);
+    g.setLineDash([]);g.lineWidth=3*r;g.strokeStyle=col(v);g.beginPath();
+    d.hz.forEach((h,i)=>{const x=X(i/(d.hz.length-1)),y=Y(h);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke();
+    g.lineWidth=r;g.setLineDash([2*r,4*r]);g.fillStyle=col(v);g.textAlign=side;const x0=side==='left'?L+4*r:W-pad-4*r;
+    [[mx,'peak',-9],[mn,'floor',9]].forEach(([h,l,o])=>{g.beginPath();g.moveTo(L,Y(h));g.lineTo(W-pad,Y(h));g.stroke();g.fillText(`${l} ${Math.round(h)} Hz`,x0,Y(h)+o*r)});
+  });
+  g.setLineDash([]);
 }
-
 buildPanel('ref');buildPanel('usr');
 $('word').oninput=refresh;$('acc').oninput=refresh;$('go').onclick=run;
 document.querySelectorAll('[name=method]').forEach(r=>r.onchange=()=>{$('thrWrap').hidden=r.value!=='acoustic'||!r.checked;if($('results').hidden===false&&!$('go').disabled)run()});

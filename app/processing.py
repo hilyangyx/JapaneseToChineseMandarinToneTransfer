@@ -7,6 +7,9 @@ import parselmouth
 
 SR = 16000
 HOP = 0.01
+EDGE = 4     # frames (40 ms) dropped at each end of the voiced span (onset/offset jitter)
+CORE = 0.2   # fraction trimmed from each side of every mora (transition zones)
+SMOOTH = 5   # median-filter width in frames
 
 
 def decode(data: bytes) -> np.ndarray:
@@ -42,27 +45,38 @@ def boundaries(y: np.ndarray, st: np.ndarray, n: int, a: int, b: int) -> np.ndar
     return np.linspace(0, b - a + 1, n + 1).astype(int)
 
 
+def median_smooth(x: np.ndarray, w: int) -> np.ndarray:
+    if w <= 1 or len(x) < w:
+        return x
+    pad = np.pad(x, w // 2, mode="edge")
+    return np.median(np.lib.stride_tricks.sliding_window_view(pad, w), axis=1)
+
+
 def analyse(y: np.ndarray, n: int) -> dict:
     st = f0_semitones(y)
     idx = np.flatnonzero(~np.isnan(st))
     if len(idx) < 10:
         raise ValueError("Too little voiced pitch found. Record closer to the microphone in a quiet room.")
     a, b = int(idx[0]), int(idx[-1])
+    if len(idx) - 2 * EDGE >= max(10, 3 * n):  # trim unstable onset/offset frames
+        a, b = int(idx[EDGE]), int(idx[-1 - EDGE])
     seg = st[a:b + 1].copy()
     voiced = ~np.isnan(seg)
     if len(seg) < 2 * n:
         raise ValueError("The voiced part is too short for this many morae.")
     x = np.arange(len(seg))
-    seg = np.interp(x, x[voiced], seg[voiced])
-    vals = st[idx]
+    seg = median_smooth(np.interp(x, x[voiced], seg[voiced]), SMOOTH)
+    vals = seg[voiced]
     mu, sd = vals.mean(), vals.std() or 1.0
     z = (seg - mu) / sd
     e = boundaries(y, st, n, a, b)
     morae = []
     for k in range(n):
         s, t = int(e[k]), max(int(e[k]) + 1, int(e[k + 1]))
-        xs = seg[s:t]
+        c = int(CORE * (t - s)) if t - s >= 5 else 0
+        xs, zs = seg[s + c:t - c], z[s + c:t - c]
         slope = float(np.polyfit(np.arange(len(xs)), xs, 1)[0] / HOP) if len(xs) > 2 else 0.0
-        morae.append({"st": float(xs.mean()), "z": float(z[s:t].mean()), "slope": slope,
+        morae.append({"st": float(np.median(xs)), "z": float(np.median(zs)), "slope": slope,
                       "voiced": float(voiced[s:t].mean())})
-    return {"z": z.tolist(), "morae": morae}
+    hz = 100 * 2 ** (seg / 12)  # real pitch (smoothed, trimmed), not speaker-normalised
+    return {"z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}

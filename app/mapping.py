@@ -44,7 +44,11 @@ def tone_rule(hl: list[str]) -> list[str]:
     return out
 
 
-def tone_acoustic(morae: list[dict], thr: float) -> list[str]:
+def tone_acoustic(morae: list[dict], thr: float, flat: bool = False) -> list[str]:
+    """flat=True: pitch range too small to tell levels apart, so every mora is a level tone (T1).
+    Without this, z-scoring blows up tiny jitter and splits a flat contour into T1/T3."""
+    if flat:
+        return ["T1"] * len(morae)
     out = []
     for i, m in enumerate(morae):
         dn = morae[i + 1]["st"] - m["st"] if i + 1 < len(morae) else 0.0
@@ -60,7 +64,7 @@ def tone_acoustic(morae: list[dict], thr: float) -> list[str]:
 
 def annotate(morae: list[dict], method: str, thr: float, min_voiced: float = 0.3) -> dict:
     hl, flat = hl_from_pitch([m["st"] for m in morae])
-    tone = tone_rule(hl) if method == "rule" else tone_acoustic(morae, thr)
+    tone = tone_rule(hl) if method == "rule" else tone_acoustic(morae, thr, flat)
     # too little voiced signal (e.g. devoiced vowel) -> neutral tone
     tone = ["T0" if m["voiced"] < min_voiced else t for m, t in zip(morae, tone)]
     return {"hl": hl, "tone": tone, "flat": flat, "est": estimate_accent(hl)}
