@@ -4,7 +4,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import alignment, db, mapping, processing
+from . import alignment, db, mapping, processing, tone_model
 from .accent_lookup import lookup
 
 MAX_BYTES = 5 * 1024 * 1024
@@ -12,6 +12,7 @@ MAX_SEC, MIN_SEC = 5.0, 0.15
 ALLOWED_EXT = {"wav", "m4a"}
 
 app = FastAPI(title="Tone Transfer")
+MODEL = tone_model.load()  # None = fall back to the hand-set contour rules
 
 
 def read_audio(f: UploadFile, label: str):
@@ -33,7 +34,7 @@ def read_audio(f: UploadFile, label: str):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    return {"ok": True, "model": None if MODEL is None else MODEL.meta}
 
 
 @app.post("/api/compare")
@@ -85,11 +86,11 @@ def compare(learner: UploadFile = File(...), reference: UploadFile | None = File
         if got > exp_n or got < exp_n - may_devoice:
             warnings.append(f"{label} seems to contain about {got} syllable{'s' if got != 1 else ''}, but this word "
                             f"has {n} morae (about {exp_n} syllable{'s' if exp_n != 1 else ''}). Check that you recorded the right word; the comparison may not be meaningful.")
-    ua = mapping.annotate(B["morae"], method, threshold)
+    ua = mapping.annotate(B["morae"], method, threshold, model=MODEL)
     if method == "rule":
         ra = {"hl": acc_hl, "tone": mapping.tone_rule(acc_hl), "flat": False, "est": None}
     else:
-        ra = mapping.annotate(A["morae"], method, threshold)
+        ra = mapping.annotate(A["morae"], method, threshold, model=MODEL)
     same = [a == b for a, b in zip(ra[basis], ua[basis])]
     if method == "rule":
         note = (f"Reference H/L comes from your accent entry ({acc_text}) and fixed rules; your H/L comes from your "
@@ -100,7 +101,10 @@ def compare(learner: UploadFile = File(...), reference: UploadFile | None = File
     else:
         note = (f"H/L and tone both come from each recording's pitch. Estimated accent number from pitch: "
                 f"reference {ra['est']}, you {ua['est']}.")
-    if ua["flat"] or ra["flat"]:
+    if method == "acoustic" and MODEL is not None:
+        note += (f" Tones come from a classifier ({MODEL.meta.get('kind', 'unknown')}): "
+                 f"{MODEL.meta.get('warning', '')} Percentages are its confidence.")
+    elif ua["flat"] or ra["flat"]:
         note += " A recording is nearly flat (under 1.5 semitones), so treat its labels with caution."
     if el is None:
         hows = {"pauses": "pauses between voiced stretches", "equal": "equal time slices"}
@@ -116,6 +120,7 @@ def compare(learner: UploadFile = File(...), reference: UploadFile | None = File
                   {"reference": ra, "learner": ua, "same": same})
     plot = lambda x: {"z": x["z"], "hz": x["hz"], "bounds": x["bounds"]} if x is not None else {}
     return {"id": rid, "morae": morae, "reference": {**ra, **plot(A)}, "learner": {**ua, **plot(B)},
+            "classifier": None if MODEL is None or method == "rule" else MODEL.meta.get("kind"),
             "reference_source": "accent number" if method == "rule" else "recording",
             "alignment": {"reference": None if A is None else ("mfa" if A["aligned"] else "equal-split"),
                           "learner": "mfa" if B["aligned"] else "equal-split"},

@@ -80,9 +80,9 @@ def pronunciation(morae: list[str]):
     return phones, pieces
 
 
-def parse_phones_tier(path: str):
+def parse_phones_tier(path: str, tier: str = "phones"):
     txt = open(path, encoding="utf-8").read()
-    m = re.search(r'name = "phones".*?(?=\n\s*item \[\d+\]:|\Z)', txt, re.S)
+    m = re.search(r'name = "%s".*?(?=\n\s*item \[\d+\]:|\Z)' % tier, txt, re.S)
     out = []
     for a, b, t in re.findall(r"xmin = ([\d.]+)\s+xmax = ([\d.]+)\s+text = \"([^\"]*)\"", m.group(0) if m else ""):
         if t.strip() and t not in ("sil", "sp"):

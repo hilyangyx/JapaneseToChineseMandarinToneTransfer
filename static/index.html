@@ -221,9 +221,11 @@ function readWord(){
   return{list:m.list};
 }
 function refresh(){$('go').disabled=!(S.usr&&(S.ref||curMethod()==='rule')&&readWord())}
-function syncMode(){const rule=curMethod()==='rule';$('acc').disabled=!rule;$('thrWrap').hidden=rule;refresh()}
+let hasModel=false;
+function syncMode(){const rule=curMethod()==='rule';$('acc').disabled=!rule;$('thrWrap').hidden=rule||hasModel;refresh()}
+fetch('/api/health').then(r=>r.json()).then(d=>{hasModel=!!d.model;syncMode()}).catch(()=>{});
 
-function cell(h,t,lab){return `<div class="cell ${t.toLowerCase()} ${h}"><div class="g" aria-hidden="true">${GLYPH[t]}</div><div class="k">${t}</div><div class="l">${h} · ${lab||''}</div></div>`}
+function cell(h,t,conf){return `<div class="cell ${t.toLowerCase()} ${h}"><div class="g" aria-hidden="true">${GLYPH[t]}</div><div class="k">${t}</div><div class="l">${h}${conf!=null?' · '+Math.round(conf*100)+'%':''}</div></div>`}
 async function run(){
   const w=readWord();if(!w)return;
   const n=w.list.length,gs=$('goStatus');
@@ -243,8 +245,8 @@ async function run(){
   $('score').textContent=`${d.hits} of ${n} morae match (${basis==='hl'?'H/L':'tone'} basis, ${method==='rule'?'rule-based':'acoustic'} mapping)`;
   const t=$('table');t.style.gridTemplateColumns=`92px repeat(${n},minmax(64px,1fr))`;
   let h='<div></div>'+d.morae.map(m=>`<div class="m" lang="ja">${m}</div>`).join('');
-  h+=`<div class="rowlab" style="color:var(--ref)">Reference${d.reference_source==='accent number'?' (accent no.)':''}</div>`+d.morae.map((_,i)=>cell(A.hl[i],A.tone[i])).join('');
-  h+='<div class="rowlab" style="color:var(--usr)">You</div>'+d.morae.map((_,i)=>cell(B.hl[i],B.tone[i])).join('');
+  h+=`<div class="rowlab" style="color:var(--ref)">Reference${d.reference_source==='accent number'?' (accent no.)':''}</div>`+d.morae.map((_,i)=>cell(A.hl[i],A.tone[i],A.conf&&A.conf[i])).join('');
+  h+='<div class="rowlab" style="color:var(--usr)">You</div>'+d.morae.map((_,i)=>cell(B.hl[i],B.tone[i],B.conf&&B.conf[i])).join('');
   h+='<div class="rowlab">Match</div>'+same.map(s=>`<div class="m ${s?'ok':'bad'}">${s?'✓ match':'✗ differs'}</div>`).join('');
   t.innerHTML=h;$('est').textContent=d.note;$('results').hidden=false;
   drawPlot(A,B,n);$('results').scrollIntoView({behavior:'smooth',block:'start'});

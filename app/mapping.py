@@ -87,12 +87,21 @@ def tone_acoustic(morae: list[dict], thr: float, flat: bool = False) -> list[str
     return out
 
 
-def annotate(morae: list[dict], method: str, thr: float, min_voiced: float = 0.3) -> dict:
+def annotate(morae: list[dict], method: str, thr: float, min_voiced: float = 0.3, model=None) -> dict:
+    """model: a tone_model.ToneModel. With method="acoustic" and a model, tones come from the classifier
+    (no threshold, no flat-recording override; conf = its probability for the chosen tone).
+    Without a model the hand-set contour rules (tone_acoustic) are used."""
     hl, flat = hl_from_pitch([m["st"] for m in morae])
-    tone = tone_rule(hl) if method == "rule" else tone_acoustic(morae, thr, flat)
+    conf = None
+    if method == "rule":
+        tone = tone_rule(hl)
+    elif model is not None:
+        tone, conf = model.predict(morae)
+    else:
+        tone = tone_acoustic(morae, thr, flat)
     # too little voiced signal (e.g. devoiced vowel) -> neutral tone
     tone = ["T0" if m["voiced"] < min_voiced else t for m, t in zip(morae, tone)]
-    return {"hl": hl, "tone": tone, "flat": flat, "est": estimate_accent(hl)}
+    return {"hl": hl, "tone": tone, "flat": flat, "est": estimate_accent(hl), "conf": conf}
 
 
 def estimate_accent(hl: list[str]) -> str:

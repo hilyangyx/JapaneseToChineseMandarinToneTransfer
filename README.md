@@ -57,6 +57,13 @@ uvicorn app.main:app
 Each comparison takes about 15 s with MFA (measured on one machine; startup dominates). For hosting use `Dockerfile.mfa`
 (untested) on an instance with about 2 GB RAM; the free tiers are too small.
 
+## Tone classifier (acoustic mode)
+`app/tone_model.py` classifies each mora as T1-T4 from its time-normalised pitch contour, its height in the speaker's range,
+and (in continuous speech only) the pitch change to its neighbours. The shipped `app/models/tone_clf.json` is a
+SYNTHETIC PLACEHOLDER trained on generated Chao-style contours (`scripts/train_synthetic.py`). It is not evidence about real
+speech. To train on real Mandarin speech, follow the steps at the top of `scripts/train_aishell3.py` (AISHELL-3 + MFA).
+Delete or replace the JSON to change the model; if it is missing the app falls back to the hand-set contour rules.
+
 ## Known limits
 - Without MFA, mora boundaries are equal time slices. With MFA they come from `japanese_mfa`, checked on a few synthetic words only.
 - Acoustic tone thresholds are hand-set, not learned from a Mandarin corpus.

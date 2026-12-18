@@ -9,6 +9,8 @@ SR = 16000
 HOP = 0.01
 EDGE = 4     # frames (40 ms) dropped at each end of the voiced span (onset/offset jitter)
 CORE = 0.2   # fraction trimmed from each side of every mora (transition zones)
+MIN_SPAN = 4.0   # semitones: smallest speaker range used to scale "level"
+CONTOUR_PTS = 8  # points of the time-normalised within-mora contour
 MIN_COVER = 0.7  # aligned morae must cover at least 70% of the voiced span
 ISLAND_GAP = 10  # frames (100 ms): unvoiced gap that separates voiced stretches (pause-based segmentation)
 SMOOTH = 5   # median-filter width in frames
@@ -123,6 +125,7 @@ def analyse(y: np.ndarray, n: int, edges=None) -> dict:
         else:
             e = boundaries(y, st, n, a, b)
     lo, hi = np.percentile(seg[voiced], 5), np.percentile(seg[voiced], 95)
+    centre, span = (lo + hi) / 2, max(hi - lo, MIN_SPAN)  # range floor: a flat recording stays near 0.5
     morae, spans = [], []
     for k in range(n):
         s, t = int(e[k]), max(int(e[k]) + 1, int(e[k + 1]))
@@ -141,7 +144,9 @@ def analyse(y: np.ndarray, n: int, edges=None) -> dict:
         slope = float(np.polyfit(np.arange(len(w)), w, 1)[0] / HOP) if len(w) > 2 else 0.0
         morae.append({"start": float(np.median(w[:p])), "end": float(np.median(w[-p:])),
                       "mid": float(np.median(w[p:-p])) if len(w) > 2 * p else med,
-                      "level": float((med - lo) / (hi - lo)) if hi - lo > 1e-6 else 0.5,
+                      "level": float(0.5 + (med - centre) / span),
+                      "contour": [round(float(v), 3) for v in np.interp(np.linspace(0, len(w) - 1, CONTOUR_PTS), np.arange(len(w)), w)],
+                      "dur": float(len(vi) * HOP),
                       "st": med, "z": float((med - mu) / sd), "slope": slope,
                       "voiced": 0.0 if empty else float(voiced[s:t].mean()),
                       "gap_prev": 9.9, "gap_next": 9.9})

@@ -86,3 +86,19 @@ def test_continuous_japanese_patterns_still_map_by_relation():
     for hl, want in cases.items():
         res = P.analyse(japanese_pattern(hl), 4)
         assert mapping.annotate(res["morae"], "acoustic", 2.0)["tone"] == want, hl
+
+
+def test_model_classifies_pause_separated_tones():
+    from app import tone_model
+    model = tone_model.load()
+    assert model is not None
+    res = P.analyse(mandarin_syllables(["T1", "T2", "T3", "T4"]), 4)
+    assert mapping.annotate(res["morae"], "acoustic", 2.0, model=model)["tone"] == ["T1", "T2", "T3", "T4"]
+
+
+def test_model_has_no_flat_override():
+    from app import tone_model
+    y = synth([(160, 900)])  # perfectly level
+    res = P.analyse(y, 3)
+    out = mapping.annotate(res["morae"], "acoustic", 2.0, model=tone_model.load())
+    assert out["tone"] == ["T1", "T1", "T1"] and all(c is not None for c in out["conf"])
