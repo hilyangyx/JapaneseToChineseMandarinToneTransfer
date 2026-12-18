@@ -103,7 +103,9 @@ def compare(learner: UploadFile = File(...), reference: UploadFile | None = File
     if ua["flat"] or ra["flat"]:
         note += " A recording is nearly flat (under 1.5 semitones), so treat its labels with caution."
     if el is None:
-        note += f" Mora boundaries are equal time slices because alignment was unavailable ({why})."
+        hows = {"pauses": "pauses between voiced stretches", "equal": "equal time slices"}
+        used = sorted({hows.get(x["segmentation"], "equal time slices") for x in (A, B) if x is not None})
+        note += f" Mora boundaries came from {' and '.join(used)} because forced alignment was unavailable ({why})."
     else:
         bad = [k for k, x in (("the reference", A), ("your recording", B)) if x is not None and not x["aligned"]]
         note += (" Mora boundaries from Montreal Forced Aligner." if not bad else

@@ -10,6 +10,7 @@ HOP = 0.01
 EDGE = 4     # frames (40 ms) dropped at each end of the voiced span (onset/offset jitter)
 CORE = 0.2   # fraction trimmed from each side of every mora (transition zones)
 MIN_COVER = 0.7  # aligned morae must cover at least 70% of the voiced span
+ISLAND_GAP = 10  # frames (100 ms): unvoiced gap that separates voiced stretches (pause-based segmentation)
 SMOOTH = 5   # median-filter width in frames
 
 
@@ -73,8 +74,23 @@ def median_smooth(x: np.ndarray, w: int) -> np.ndarray:
     return np.median(np.lib.stride_tricks.sliding_window_view(pad, w), axis=1)
 
 
+def voiced_islands(voiced: np.ndarray, gap: int):
+    """(start, end) frame pairs of voiced stretches; unvoiced gaps shorter than `gap` frames are bridged."""
+    idx = np.flatnonzero(voiced)
+    if not len(idx):
+        return []
+    out, s, p = [], idx[0], idx[0]
+    for i in idx[1:]:
+        if i - p - 1 >= gap:
+            out.append((s, p))
+            s = i
+        p = i
+    return out + [(s, p)]
+
+
 def analyse(y: np.ndarray, n: int, edges=None) -> dict:
-    """edges: n+1 mora boundary times in seconds (forced alignment); None = equal slices."""
+    """edges: n+1 mora boundary times in seconds (forced alignment). Without them, boundaries come from pauses
+    when the recording has exactly n voiced stretches, otherwise from equal time slices."""
     st, t0 = f0_semitones(y)
     idx = np.flatnonzero(~np.isnan(st))
     if len(idx) < 10:
@@ -84,43 +100,55 @@ def analyse(y: np.ndarray, n: int, edges=None) -> dict:
         a, b = int(idx[EDGE]), int(idx[-1 - EDGE])
     seg = st[a:b + 1].copy()
     voiced = ~np.isnan(seg)
-    if len(seg) < 2 * n:
+    L = len(seg)
+    if L < 2 * n:
         raise ValueError("The voiced part is too short for this many morae.")
-    x = np.arange(len(seg))
+    x = np.arange(L)
     seg = median_smooth(np.interp(x, x[voiced], seg[voiced]), SMOOTH)
-    vals = seg[voiced]
-    mu, sd = vals.mean(), vals.std() or 1.0
+    mu, sd = seg[voiced].mean(), seg[voiced].std() or 1.0
     z = (seg - mu) / sd
-    aligned = edges is not None
+    aligned, how = edges is not None, "equal"
     if aligned:  # reject alignments that cover too little of the voiced span
         ta, tb = t0 + a * HOP, t0 + b * HOP
         cover = (min(edges[-1], tb) - max(edges[0], ta)) / (tb - ta)
         aligned = cover >= MIN_COVER and (edges[-1] - edges[0]) / (tb - ta) <= 1.6
-    if not aligned:
-        e = boundaries(y, st, n, a, b)
+    if aligned:
+        e = np.clip(np.round((np.asarray(edges) - t0) / HOP).astype(int) - a, 0, L)
+        e, how = np.maximum.accumulate(e), "mfa"
     else:
-        e = np.clip(np.round((np.asarray(edges) - t0) / HOP).astype(int) - a, 0, len(seg))
-        e = np.maximum.accumulate(e)
-    lo, hi = np.percentile(seg, 5), np.percentile(seg, 95)
-    morae = []
+        isl = voiced_islands(voiced, ISLAND_GAP)
+        if len(isl) == n:
+            e = np.array([0] + [(isl[k][1] + isl[k + 1][0] + 1) // 2 for k in range(n - 1)] + [L])
+            how = "pauses"
+        else:
+            e = boundaries(y, st, n, a, b)
+    lo, hi = np.percentile(seg[voiced], 5), np.percentile(seg[voiced], 95)
+    morae, spans = [], []
     for k in range(n):
         s, t = int(e[k]), max(int(e[k]) + 1, int(e[k + 1]))
         empty = e[k + 1] <= e[k]
         if empty:  # mora lies outside the voiced span (e.g. devoiced): no pitch evidence
-            s = min(s, len(seg) - 1)
+            s = min(s, L - 1)
             t = s + 1
-        c = int(CORE * (t - s)) if t - s >= 5 else 0
-        xs, zs = seg[s + c:t - c], z[s + c:t - c]
-        slope = float(np.polyfit(np.arange(len(xs)), xs, 1)[0] / HOP) if len(xs) > 2 else 0.0
-        w = seg[s:t]
+        vi = np.flatnonzero(voiced[s:t]) + s
+        w = seg[vi] if len(vi) >= 3 else seg[s:t]  # pitch from voiced frames only, never interpolated gaps
+        spans.append((int(vi[0]), int(vi[-1])) if len(vi) else None)
         if len(w) >= 8:  # drop 10% each side: boundary jitter
             c0 = len(w) // 10
             w = w[c0:len(w) - c0]
         p = max(1, len(w) // 3)
+        med = float(np.median(w))
+        slope = float(np.polyfit(np.arange(len(w)), w, 1)[0] / HOP) if len(w) > 2 else 0.0
         morae.append({"start": float(np.median(w[:p])), "end": float(np.median(w[-p:])),
-                      "mid": float(np.median(w[p:-p])) if len(w) >= 3 * p and len(w) > 2 * p else float(np.median(w)),
-                      "level": float((np.median(w) - lo) / (hi - lo)) if hi - lo > 1e-6 else 0.5,
-                      "st": float(np.median(xs)), "z": float(np.median(zs)), "slope": slope,
-                      "voiced": 0.0 if empty else float(voiced[s:t].mean())})
+                      "mid": float(np.median(w[p:-p])) if len(w) > 2 * p else med,
+                      "level": float((med - lo) / (hi - lo)) if hi - lo > 1e-6 else 0.5,
+                      "st": med, "z": float((med - mu) / sd), "slope": slope,
+                      "voiced": 0.0 if empty else float(voiced[s:t].mean()),
+                      "gap_prev": 9.9, "gap_next": 9.9})
+    for k in range(n - 1):  # unvoiced time between neighbouring morae, in seconds
+        if spans[k] and spans[k + 1]:
+            g = (spans[k + 1][0] - spans[k][1] - 1) * HOP
+            morae[k]["gap_next"] = morae[k + 1]["gap_prev"] = max(0.0, g)
     hz = 100 * 2 ** (seg / 12)  # real pitch (smoothed, trimmed), not speaker-normalised
-    return {"aligned": aligned, "bounds": [round(float(v) / len(seg), 4) for v in e], "z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}
+    return {"aligned": aligned, "segmentation": how, "bounds": [round(float(v) / L, 4) for v in e],
+            "z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}

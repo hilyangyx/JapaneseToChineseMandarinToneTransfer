@@ -44,26 +44,46 @@ def tone_rule(hl: list[str]) -> list[str]:
     return out
 
 
+PAUSE = 0.20  # s: an unvoiced gap this long is a pause; pitch relations across it are not compared
+
+
 def tone_acoustic(morae: list[dict], thr: float, flat: bool = False) -> list[str]:
-    """Classify each mora from pitch change relative to its neighbours (semitones) and its level.
-      drop to the next mora >= thr -> T4     rise from the previous mora >= thr -> T2
-      otherwise T1 if above the speaker's average level, else T3.
-    flat=True (no usable pitch range in the recording): every mora is a level tone (T1)."""
+    """Contour inside the mora decides first (how Mandarin tones are defined); neighbours only break ties.
+    1. inside the mora (semitones, start/mid/end medians of thirds of its voiced frames):
+         dip (start and end >= thr above mid), or low with a late rise -> T3     rise (end - start >= thr) -> T2
+         fall (start - end >= thr) or peak (mid >= thr above start and end) -> T4
+    2. level inside the mora, in continuous speech (gap to the neighbour < PAUSE):
+         drop of >= thr to the next mora -> T4          rise of >= thr from the previous mora -> T2
+    3. otherwise level: T1 if high in the speaker's own range, else T3.
+    flat=True (recording has no usable pitch range): every mora is a level tone (T1)."""
     if flat:
         return ["T1"] * len(morae)
     out = []
     for i, m in enumerate(morae):
-        last = i + 1 == len(morae)
-        dn = morae[i + 1]["st"] - m["st"] if not last else 0.0
-        dp = m["st"] - morae[i - 1]["st"] if i > 0 else 0.0
-        own = m.get("end", 0.0) - m.get("start", 0.0)  # pitch change inside the mora itself
-        # the last mora has no next mora to drop to, so a fall inside it counts instead
-        if (not last and dn <= -thr) or (last and own <= -thr):
-            out.append("T4")
-        elif i > 0 and dp >= thr:
-            out.append("T2")
+        st0, en0 = m.get("start", m["st"]), m.get("end", m["st"])
+        mid = m.get("mid", (st0 + en0) / 2)
+        level = m["level"] if "level" in m else (1.0 if m["z"] >= 0 else 0.0)
+        nxt = morae[i + 1] if i + 1 < len(morae) else None
+        prv = morae[i - 1] if i > 0 else None
+        late_rise = en0 - st0 >= thr and mid - st0 < 0.25 * (en0 - st0) and level < 0.5  # low, then rises late
+        if (st0 - mid >= thr and en0 - mid >= thr) or late_rise:
+            t = "T3"
+        elif en0 - st0 >= thr:
+            t = "T2"
+        elif st0 - en0 >= thr or (mid - st0 >= thr and mid - en0 >= thr):
+            t = "T4"
+        elif nxt is not None and m.get("gap_next", 0.0) < PAUSE and nxt["st"] - m["st"] <= -thr:
+            t = "T4"
+        elif prv is not None and m.get("gap_prev", 0.0) < PAUSE and m["st"] - prv["st"] >= thr:
+            t = "T2"
         else:
-            out.append("T1" if m["z"] >= 0 else "T3")
+            t = "T1" if level >= 0.5 else "T3"
+        # in continuous speech a fall that continues straight on from a mora already marked T4 is that
+        # mora's downstep landing, not a new falling tone
+        if (t == "T4" and prv is not None and out and out[-1] == "T4" and m.get("gap_prev", 0.0) < PAUSE
+                and abs(st0 - prv.get("end", prv["st"])) < thr):
+            t = "T1" if level >= 0.5 else "T3"
+        out.append(t)
     return out
 
 
