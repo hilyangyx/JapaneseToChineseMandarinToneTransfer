@@ -73,16 +73,16 @@ audio{width:100%;margin-top:8px}
 <div class="grid">
 <div role="radiogroup" aria-label="Mapping method">
 <strong>Mapping method</strong>
-<label class="opt"><input type="radio" name="method" value="rule" checked><span>Rule-based<small>Pitch is first reduced to H/L, then mapped by fixed rules.</small></span></label>
-<label class="opt"><input type="radio" name="method" value="acoustic"><span>Acoustic<small>Tone comes straight from pitch change between moras.</small></span></label>
+<label class="opt"><input type="radio" name="method" value="rule"><span>Rule-based<small>Reference H/L comes from the accent entry; your H/L comes from your pitch. Fixed rules turn H/L into tones.</small></span></label>
+<label class="opt"><input type="radio" name="method" value="acoustic" checked><span>Acoustic<small>H/L and tone both come from the pitch of each recording.</small></span></label>
 </div>
 <div role="radiogroup" aria-label="Match basis">
 <strong>Match is judged on</strong>
-<label class="opt"><input type="radio" name="basis" value="hl" checked><span>H/L match<small>A mora matches if its high/low value is the same.</small></span></label>
-<label class="opt"><input type="radio" name="basis" value="tone"><span>Tone match<small>A mora matches if its T1–T4 label is the same.</small></span></label>
+<label class="opt"><input type="radio" name="basis" value="hl"><span>H/L match<small>A mora matches if its high/low value is the same.</small></span></label>
+<label class="opt"><input type="radio" name="basis" value="tone" checked><span>Tone match<small>A mora matches if its T1–T4 label is the same.</small></span></label>
 </div>
 </div>
-<div id="thrWrap" hidden style="margin-top:8px">
+<div id="thrWrap" style="margin-top:8px">
 <label for="thr"><strong>Acoustic pitch-change threshold:</strong> <output id="thrOut">2.0</output> semitones</label>
 <input id="thr" type="range" min="0.5" max="5" step="0.5" value="2" style="width:100%;max-width:360px">
 </div>
@@ -92,7 +92,7 @@ audio{width:100%;margin-top:8px}
 <legend>Target word</legend>
 <div class="row">
 <div><label for="word">Word in kana</label><input id="word" type="text" value="はし" autocomplete="off" lang="ja"><p class="hint">Hiragana or katakana. Example only; replace with your word.</p></div>
-<div><label for="acc">Accent number (optional)</label><input id="acc" type="number" min="0" max="20" placeholder="e.g. 2"><p class="hint">0 = heiban, 1 = atamadaka. Check it in a dictionary such as OJAD.</p></div>
+<div><label for="acc">Accent (rule-based mode)</label><input id="acc" type="text" inputmode="numeric" value="0" autocomplete="off" aria-describedby="accHint"><p class="hint" id="accHint">One number = accent number (0 heiban, 1 atamadaka, k = drop after mora k). Several numbers with commas = the morae that are H, e.g. 2,3 in a 4-mora word is LHHL. Confirm in OJAD.</p></div>
 </div>
 <p id="wordStatus" class="status" aria-live="polite"></p>
 </fieldset>
@@ -101,7 +101,7 @@ audio{width:100%;margin-top:8px}
 <section class="panel" id="p-ref"><h2><span class="dot" style="background:var(--ref)"></span>Reference speech</h2></section>
 <section class="panel" id="p-usr"><h2><span class="dot" style="background:var(--usr)"></span>Your speech</h2></section>
 </div>
-<p class="hint">Upload .wav or .m4a, max 5 MB and 5 seconds each (enough for a word in any format; 5 s of 48 kHz 24-bit stereo WAV is about 1.4 MB). Recordings are limited to 5 seconds and use your browser’s format.</p>
+<p class="hint">Upload .wav or .m4a, max 5 MB and 5 seconds each (enough for a word in any format; 5 s of 48 kHz 24-bit stereo WAV is about 1.4 MB). Recordings are limited to 5 seconds and use your browser’s format. In rule-based mode the reference recording is optional.</p>
 <div class="btns"><button id="go" class="primary" disabled>Compare</button></div>
 <p id="goStatus" class="status" aria-live="polite"></p>
 
@@ -191,16 +191,37 @@ function morae(str){
   const out=[];for(const c of k){if('ゃゅょぁぃぅぇぉゎ'.includes(c)&&out.length)out[out.length-1]+=c;else out.push(c)}
   return{list:out};
 }
-function readWord(){
-  const m=morae($('word').value);
-  if(m.err){$('wordStatus').textContent=m.err;$('wordStatus').className='status err';return null}
-  const a=$('acc').value.trim();let acc=null;
-  if(a!==''){acc=+a;if(!Number.isInteger(acc)||acc<0||acc>m.list.length){
-    $('wordStatus').textContent=`Accent number must be 0 to ${m.list.length} for ${m.list.length} morae.`;$('wordStatus').className='status err';return null}}
-  $('wordStatus').textContent=`${m.list.length} morae: ${m.list.join(' · ')}`;$('wordStatus').className='status';
-  return{list:m.list,acc};
+const curMethod=()=>document.querySelector('[name=method]:checked').value;
+function parseAccent(t,n){
+  const parts=t.split(',').map(x=>x.trim());
+  if(parts.some(p=>p===''))return{err:'Remove empty entries between commas.'};
+  const nums=[];
+  for(const p of parts){
+    if(p.startsWith('-'))return{err:`${p} is less than 0.`};
+    if(!/^\d+$/.test(p))return{err:`"${p}" is not a whole number.`};
+    nums.push(+p)}
+  const big=nums.find(k=>k>n);if(big!==undefined)return{err:`${big} is greater than the mora count (${n}).`};
+  if(nums.length===1)return{};
+  if(new Set(nums).size<nums.length)return{err:'Each mora can be listed only once.'};
+  if(nums.includes(0))return{err:'0 (heiban) cannot be combined with other numbers.'};
+  return n>1&&nums.includes(1)===nums.includes(2)?{warn:'Unusual for Tokyo Japanese: the first two morae normally differ in pitch.'}:{};
 }
-function refresh(){$('go').disabled=!(S.ref&&S.usr&&readWord())}
+function readWord(){
+  const ws=$('wordStatus'),m=morae($('word').value);
+  if(m.err){ws.textContent=m.err;ws.className='status err';return null}
+  const n=m.list.length;let warn='';
+  if(curMethod()==='rule'){
+    const t=$('acc').value.trim();
+    if(t===''){ws.textContent='Enter an accent number (0 = heiban).';ws.className='status err';return null}
+    const r=parseAccent(t,n);
+    if(r.err){ws.textContent='Accent: '+r.err;ws.className='status err';return null}
+    warn=r.warn||'';
+  }
+  ws.textContent=`${n} morae: ${m.list.join(' · ')}${warn?'. '+warn:''}`;ws.className='status';
+  return{list:m.list};
+}
+function refresh(){$('go').disabled=!(S.usr&&(S.ref||curMethod()==='rule')&&readWord())}
+function syncMode(){const rule=curMethod()==='rule';$('acc').disabled=!rule;$('thrWrap').hidden=rule;refresh()}
 
 function cell(h,t,lab){return `<div class="cell ${t.toLowerCase()} ${h}"><div class="g" aria-hidden="true">${GLYPH[t]}</div><div class="k">${t}</div><div class="l">${h} · ${lab||''}</div></div>`}
 async function run(){
@@ -209,7 +230,7 @@ async function run(){
   const method=document.querySelector('[name=method]:checked').value,basis=document.querySelector('[name=basis]:checked').value;
   gs.textContent='Analysing…';gs.className='status';
   const fd=new FormData();
-  fd.append('reference',S.ref.blob,S.ref.name);fd.append('learner',S.usr.blob,S.usr.name);
+  if(S.ref)fd.append('reference',S.ref.blob,S.ref.name);fd.append('learner',S.usr.blob,S.usr.name);
   fd.append('word',$('word').value);fd.append('accent',$('acc').value);
   fd.append('method',method);fd.append('basis',basis);fd.append('threshold',$('thr').value);
   let d;
@@ -222,8 +243,7 @@ async function run(){
   $('score').textContent=`${d.hits} of ${n} morae match (${basis==='hl'?'H/L':'tone'} basis, ${method==='rule'?'rule-based':'acoustic'} mapping)`;
   const t=$('table');t.style.gridTemplateColumns=`92px repeat(${n},minmax(64px,1fr))`;
   let h='<div></div>'+d.morae.map(m=>`<div class="m" lang="ja">${m}</div>`).join('');
-  if(d.expected)h+='<div class="rowlab">Dictionary (rule-based)</div>'+d.morae.map((_,i)=>cell(d.expected.hl[i],d.expected.tone[i])).join('');
-  h+='<div class="rowlab" style="color:var(--ref)">Reference</div>'+d.morae.map((_,i)=>cell(A.hl[i],A.tone[i])).join('');
+  h+=`<div class="rowlab" style="color:var(--ref)">Reference${d.reference_source==='accent number'?' (accent no.)':''}</div>`+d.morae.map((_,i)=>cell(A.hl[i],A.tone[i])).join('');
   h+='<div class="rowlab" style="color:var(--usr)">You</div>'+d.morae.map((_,i)=>cell(B.hl[i],B.tone[i])).join('');
   h+='<div class="rowlab">Match</div>'+same.map(s=>`<div class="m ${s?'ok':'bad'}">${s?'✓ match':'✗ differs'}</div>`).join('');
   t.innerHTML=h;$('est').textContent=d.note;$('results').hidden=false;
@@ -233,14 +253,14 @@ function drawPlot(A,B,n){
   const c=$('plot'),r=devicePixelRatio||1;c.width=c.clientWidth*r;c.height=c.clientHeight*r;
   const g=c.getContext('2d'),W=c.width,H=c.height,cs=getComputedStyle(document.documentElement),col=v=>cs.getPropertyValue(v),L=48*r,pad=22*r;
   g.clearRect(0,0,W,H);
-  const st=h=>12*Math.log2(h/100),all=[...A.hz,...B.hz],hzLo=Math.min(...all),hzHi=Math.max(...all);
+  const st=h=>12*Math.log2(h/100),curves=[[A,'--ref','left'],[B,'--usr','right']].filter(c=>c[0]&&c[0].hz),all=curves.flatMap(c=>c[0].hz),hzLo=Math.min(...all),hzHi=Math.max(...all);
   const lo=st(hzLo)-1,hi=st(hzHi)+1,X=u=>L+u*(W-L-pad),Y=h=>H-pad-(st(h)-lo)/(hi-lo)*(H-2*pad);
   const top=100*2**(hi/12),bot=100*2**(lo/12),step=[10,20,25,50,100].find(x=>(top-bot)/x<=6)||100;
   g.font=`${12*r}px sans-serif`;g.textBaseline='middle';g.lineWidth=r;
   for(let h=Math.ceil(bot/step)*step;h<=top;h+=step){g.strokeStyle=col('--line');g.setLineDash([]);g.beginPath();g.moveTo(L,Y(h));g.lineTo(W-pad,Y(h));g.stroke();
     g.fillStyle=col('--mute');g.textAlign='right';g.fillText(h+' Hz',L-6*r,Y(h))}
   g.lineJoin='round';
-  [[A,'--ref','left'],[B,'--usr','right']].forEach(([d,v,side])=>{
+  curves.forEach(([d,v,side])=>{
     const mx=Math.max(...d.hz),mn=Math.min(...d.hz);
     g.setLineDash([5*r,5*r]);g.lineWidth=r;g.strokeStyle=col(v);g.globalAlpha=.45;
     d.bounds.forEach(u=>{g.beginPath();g.moveTo(X(u),pad/2);g.lineTo(X(u),H-pad/2);g.stroke()});g.globalAlpha=1;
@@ -253,11 +273,11 @@ function drawPlot(A,B,n){
 }
 buildPanel('ref');buildPanel('usr');
 $('word').oninput=refresh;$('acc').oninput=refresh;$('go').onclick=run;
-document.querySelectorAll('[name=method]').forEach(r=>r.onchange=()=>{$('thrWrap').hidden=r.value!=='acoustic'||!r.checked;if($('results').hidden===false&&!$('go').disabled)run()});
+document.querySelectorAll('[name=method]').forEach(r=>r.onchange=()=>{syncMode();if($('results').hidden===false&&!$('go').disabled)run()});
 document.querySelectorAll('[name=basis]').forEach(r=>r.onchange=()=>{if($('results').hidden===false&&!$('go').disabled)run()});
 $('thr').oninput=e=>{$('thrOut').textContent=(+e.target.value).toFixed(1)};
 $('thr').onchange=()=>{if($('results').hidden===false&&!$('go').disabled)run()};
-refresh();
+syncMode();
 </script>
 </body>
 </html>

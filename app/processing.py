@@ -101,6 +101,7 @@ def analyse(y: np.ndarray, n: int, edges=None) -> dict:
     else:
         e = np.clip(np.round((np.asarray(edges) - t0) / HOP).astype(int) - a, 0, len(seg))
         e = np.maximum.accumulate(e)
+    lo, hi = np.percentile(seg, 5), np.percentile(seg, 95)
     morae = []
     for k in range(n):
         s, t = int(e[k]), max(int(e[k]) + 1, int(e[k + 1]))
@@ -111,7 +112,15 @@ def analyse(y: np.ndarray, n: int, edges=None) -> dict:
         c = int(CORE * (t - s)) if t - s >= 5 else 0
         xs, zs = seg[s + c:t - c], z[s + c:t - c]
         slope = float(np.polyfit(np.arange(len(xs)), xs, 1)[0] / HOP) if len(xs) > 2 else 0.0
-        morae.append({"st": float(np.median(xs)), "z": float(np.median(zs)), "slope": slope,
+        w = seg[s:t]
+        if len(w) >= 8:  # drop 10% each side: boundary jitter
+            c0 = len(w) // 10
+            w = w[c0:len(w) - c0]
+        p = max(1, len(w) // 3)
+        morae.append({"start": float(np.median(w[:p])), "end": float(np.median(w[-p:])),
+                      "mid": float(np.median(w[p:-p])) if len(w) >= 3 * p and len(w) > 2 * p else float(np.median(w)),
+                      "level": float((np.median(w) - lo) / (hi - lo)) if hi - lo > 1e-6 else 0.5,
+                      "st": float(np.median(xs)), "z": float(np.median(zs)), "slope": slope,
                       "voiced": 0.0 if empty else float(voiced[s:t].mean())})
     hz = 100 * 2 ** (seg / 12)  # real pitch (smoothed, trimmed), not speaker-normalised
     return {"aligned": aligned, "bounds": [round(float(v) / len(seg), 4) for v in e], "z": z.tolist(), "hz": [round(float(v), 1) for v in hz], "morae": morae}

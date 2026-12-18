@@ -122,7 +122,8 @@ def align(y_ref, y_usr, morae):
     except ValueError as e:
         return None, None, str(e)
     with tempfile.TemporaryDirectory() as d:
-        for spk, y in (("ref", y_ref), ("usr", y_usr)):
+        spks = [(k, y) for k, y in (("ref", y_ref), ("usr", y_usr)) if y is not None]
+        for spk, y in spks:
             os.makedirs(f"{d}/corpus/{spk}")
             _write_wav(f"{d}/corpus/{spk}/{spk}.wav", y)
             open(f"{d}/corpus/{spk}/{spk}.lab", "w", encoding="utf-8").write("w")
@@ -135,13 +136,13 @@ def align(y_ref, y_usr, morae):
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=180, env=env)
         except subprocess.TimeoutExpired:
             return None, None, "MFA timed out"
-        res = []
-        for spk in ("ref", "usr"):
+        res = {}
+        for spk, _ in spks:
             f = f"{d}/out/{spk}/{spk}.TextGrid"
             if not os.path.exists(f):
                 return None, None, "MFA could not align this audio" + (f": {p.stderr[-120:]}" if p.returncode else "")
             iv = parse_phones_tier(f)
             if len(iv) != len(phones):
                 return None, None, f"MFA returned {len(iv)} phones, expected {len(phones)}"
-            res.append(edges_from(iv, pieces))
-    return res[0], res[1], "mfa"
+            res[spk] = edges_from(iv, pieces)
+    return res.get("ref"), res.get("usr"), "mfa"

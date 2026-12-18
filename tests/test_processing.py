@@ -46,3 +46,4 @@ def bursts(k, hz=160, on=150, gap=70, sr=P.SR):
 
 def test_nucleus_count_follows_syllables():
     assert [P.count_nuclei(bursts(k)) for k in (1, 2, 3, 4)] == [1, 2, 3, 4]
+
